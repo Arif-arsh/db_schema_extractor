@@ -1,0 +1,24 @@
+# Core requirements
+openpyxl>=3.1.2
+sqlalchemy>=2.0.0
+
+# MongoDB support
+pymongo>=4.6.0
+dnspython>=2.6.0
+
+# Optional Database Drivers (Install according to your target database):
+# ---------------------------------------------------------------------
+# Oracle (thin mode, no Oracle Client binaries needed!):
+#   pip install oracledb
+#
+# Microsoft SQL Server:
+#   pip install pyodbc
+#   (or: pip install pymssql)
+#
+# PostgreSQL:
+#   pip install psycopg2-binary
+#   (or: pip install pg8000)
+#
+# MySQL / MariaDB:
+#   pip install pymysql
+#   (or: pip install mysqlclient)
