@@ -76,7 +76,7 @@ python generate_schema_excel.py --conn "oracle+oracledb://scott:tiger@localhost:
 
 #### 2. Microsoft SQL Server
 ```bash
-python generate_schema_excel.py --conn "mssql+pyodbc://sa:YourPassword@localhost:1433/MyDatabase?driver=ODBC+Driver+17+for+SQL+Server" --out "MSSQL_Schema.xlsx"
+python generate_schema_excel.py --conn "mssql+pyodbc://us:YourPassword@localhost:1433/MyDatabase?driver=ODBC+Driver+17+for+SQL+Server" --out "MSSQL_Schema.xlsx"
 ```
 
 #### 3. PostgreSQL
@@ -113,7 +113,7 @@ from generate_schema_excel import generate_schema_excel
 # Pass only the connection string and target Excel output path
 generate_schema_excel(
     connection_string="oracle+oracledb://user:pass@host:1521/?service_name=ORCL",
-    output_excel_path="TotalToll2_Schema_Reference.xlsx"
+    output_excel_path="DBName_Schema_Reference.xlsx"
 )
 ```
 
