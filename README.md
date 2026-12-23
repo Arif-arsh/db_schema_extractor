@@ -68,15 +68,21 @@ You can still pass parameters directly via `--conn`:
 #### 1. Oracle
 ```bash
 # Service Name (Standard)
-python generate_schema_excel.py --conn "oracle+oracledb://scott:tiger@localhost:1521/?service_name=ORCLPDB1" --out "Oracle_Schema.xlsx"
+python generate_schema_excel.py --conn "oracle+oracledb://scott:tiger@localhost:1240/?service_name=ORCLPDB1" --out "Oracle_Schema.xlsx"
 
 # SID
-python generate_schema_excel.py --conn "oracle+oracledb://scott:tiger@localhost:1521/?sid=XE" --out "Oracle_Schema.xlsx"
+python generate_schema_excel.py --conn "oracle+oracledb://scott:tiger@localhost:1240/?sid=XE" --out "Oracle_Schema.xlsx"
 ```
 
 #### 2. Microsoft SQL Server
 ```bash
-python generate_schema_excel.py --conn "mssql+pyodbc://us:YourPassword@localhost:1433/MyDatabase?driver=ODBC+Driver+17+for+SQL+Server" --out "MSSQL_Schema.xlsx"
+# Windows Authentication (Localhost / Named Instance - No password needed)
+python generate_schema_excel.py --conn "Server=.\SQLEXPRESS;Database=master;Trusted_Connection=True;"
+# Or:
+python generate_schema_excel.py --conn "Server=localhost\SQLEXPRESS;Database=master;Trusted_Connection=True;"
+
+# SQL Server Authentication (User & Password)
+python generate_schema_excel.py --conn "mssql+pyodbc://ba:YourPassword@localhost:1240/MyDatabase?driver=ODBC+Driver+17+for+SQL+Server" --out "MSSQL_Schema.xlsx"
 ```
 
 #### 3. PostgreSQL
@@ -113,7 +119,7 @@ from generate_schema_excel import generate_schema_excel
 # Pass only the connection string and target Excel output path
 generate_schema_excel(
     connection_string="oracle+oracledb://user:pass@host:1521/?service_name=ORCL",
-    output_excel_path="DBName_Schema_Reference.xlsx"
+    output_excel_path="TotalToll2_Schema_Reference.xlsx"
 )
 ```
 
