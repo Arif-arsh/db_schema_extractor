@@ -26,38 +26,67 @@ except ImportError:
 
 import urllib.parse
 
+def get_best_sqlserver_odbc_driver() -> str:
+    """
+    Finds the best available SQL Server ODBC driver installed on the Windows system.
+    """
+    try:
+        import pyodbc
+        available = pyodbc.drivers()
+        for preferred in [
+            "ODBC Driver 18 for SQL Server",
+            "ODBC Driver 17 for SQL Server",
+            "ODBC Driver 13 for SQL Server",
+            "SQL Server Native Client 11.0",
+            "SQL Server",
+        ]:
+            if preferred in available:
+                return preferred
+    except Exception:
+        pass
+    return "ODBC Driver 17 for SQL Server"
+
+
 def normalize_connection_string(conn_str: str) -> str:
     """
     Normalizes raw connection strings:
     - Extracts connectionString from .NET XML tags: <add name="..." connectionString="..." />
-    - Parses JSON appsettings configurations (ServerName, Database_Name, User_Id, Password)
+    - Parses JSON appsettings configurations (ServerName, Database_Name, User_Id, Password, or Windows Auth)
     - Translates .NET Oracle strings (Data Source=...;User Id=...;Password=...) into SQLAlchemy format.
-    - Translates .NET SQL Server strings (Server=...;Database=...;User Id=...;Password=...)
+    - Translates .NET SQL Server strings (Server=...;Database=...;User Id=...;Password=... or Trusted_Connection=yes)
     - URL-encodes special characters in passwords (such as '@').
     """
     clean = conn_str.strip()
 
-    # 1. If user pasted JSON config fragment (e.g., ServerName / BootstrapConnection)
-    if ("ServerName" in clean or "Server" in clean) and ("Database_Name" in clean or "Database" in clean):
-        host_m = re.search(r'["\']?(?:ServerName|Server)["\']?\s*:\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
-        db_m = re.search(r'["\']?(?:Database_Name|Database|Initial Catalog)["\']?\s*:\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
-        user_m = re.search(r'["\']?(?:User_Id|UserId|User ID|UID)["\']?\s*:\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
-        pwd_m = re.search(r'["\']?(?:Password|PWD)["\']?\s*:\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
-
-        if host_m and db_m and user_m and pwd_m:
-            host = host_m.group(1).strip()
-            db = db_m.group(1).strip()
-            user = user_m.group(1).strip()
-            pwd = urllib.parse.quote_plus(pwd_m.group(1).strip())
-            return f"mssql+pymssql://{user}:{pwd}@{host}/{db}"
-
-    # 2. If user pasted .NET XML tag
+    # 1. If user pasted .NET XML tag
     xml_match = re.search(r'connectionString\s*=\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
     if xml_match:
         clean = xml_match.group(1).strip()
 
+    # 2. If user pasted JSON config fragment (e.g., ServerName / BootstrapConnection)
+    if ("ServerName" in clean or "Server" in clean) and ("Database_Name" in clean or "Database" in clean or "Initial Catalog" in clean):
+        host_m = re.search(r'["\']?(?:ServerName|Server)["\']?\s*:\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
+        db_m = re.search(r'["\']?(?:Database_Name|Database|Initial Catalog)["\']?\s*:\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
+        user_m = re.search(r'["\']?(?:User_Id|UserId|User ID|UID)["\']?\s*:\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
+        pwd_m = re.search(r'["\']?(?:Password|PWD)["\']?\s*:\s*["\']([^"\']+)["\']', clean, re.IGNORECASE)
+        is_trusted = bool(re.search(r'["\']?(?:Trusted_Connection|Integrated_Security|Integrated Security)["\']?\s*:\s*(?:true|["\']true["\']|["\']sspi["\']|["\']yes["\']|1)', clean, re.IGNORECASE))
+
+        if host_m and db_m:
+            host = host_m.group(1).strip()
+            db = db_m.group(1).strip()
+            if is_trusted or (not user_m and not pwd_m):
+                driver = urllib.parse.quote_plus(get_best_sqlserver_odbc_driver())
+                return f"mssql+pyodbc://@{host}/{db}?driver={driver}&trusted_connection=yes&TrustServerCertificate=yes"
+            elif user_m and pwd_m:
+                user = user_m.group(1).strip()
+                pwd = urllib.parse.quote_plus(pwd_m.group(1).strip())
+                if "\\" in host:
+                    driver = urllib.parse.quote_plus(get_best_sqlserver_odbc_driver())
+                    return f"mssql+pyodbc://{user}:{pwd}@{host}/{db}?driver={driver}&TrustServerCertificate=yes"
+                return f"mssql+pymssql://{user}:{pwd}@{host}/{db}"
+
     # 3. Check for .NET Oracle connection string (Data Source=...;User Id=...;Password=...)
-    if ("DATA SOURCE=" in clean.upper() or "USER ID=" in clean.upper()) and "SERVER_NAME=" not in clean.upper():
+    if ("DATA SOURCE=" in clean.upper() or "USER ID=" in clean.upper()) and "SERVER_NAME=" not in clean.upper() and "INTEGRATED SECURITY=" not in clean.upper() and "TRUSTED_CONNECTION=" not in clean.upper():
         user_match = re.search(r'User\s*Id\s*=\s*([^;]+)', clean, re.IGNORECASE)
         pwd_match = re.search(r'Password\s*=\s*([^;]+)', clean, re.IGNORECASE)
         host_match = re.search(r'HOST\s*=\s*([^)\s]+)', clean, re.IGNORECASE)
@@ -78,9 +107,22 @@ def normalize_connection_string(conn_str: str) -> str:
                 sid = sid_match.group(1).strip()
                 return f"oracle+oracledb://{user}:{pwd}@{host}:{port}/?sid={sid}"
 
-    # 4. Check for .NET SQL Server key-value string (Server=...;Database=...;User Id=...;Password=...)
-    if "SERVER=" in clean.upper() and ("DATABASE=" in clean.upper() or "INITIAL CATALOG=" in clean.upper()):
-        host_m = re.search(r'Server\s*=\s*([^;]+)', clean, re.IGNORECASE)
+    # 4. Check for SQL Server Windows Authentication (.NET / ADO.NET format)
+    # e.g.: Server=localhost\SQLEXPRESS;Database=master;Trusted_Connection=True;
+    # or: Data Source=.\SQLEXPRESS;Initial Catalog=master;Integrated Security=SSPI;
+    is_trusted = bool(re.search(r'(?:Trusted_Connection\s*=\s*(?:yes|true|1)|Integrated\s+Security\s*=\s*(?:true|sspi))', clean, re.IGNORECASE))
+    if is_trusted:
+        server_m = re.search(r'(?:Server|Data Source|Addr|Address|Network Address)\s*=\s*([^;]+)', clean, re.IGNORECASE)
+        db_m = re.search(r'(?:Database|Initial Catalog)\s*=\s*([^;]+)', clean, re.IGNORECASE)
+        if server_m and db_m:
+            server = server_m.group(1).strip()
+            db = db_m.group(1).strip()
+            driver = urllib.parse.quote_plus(get_best_sqlserver_odbc_driver())
+            return f"mssql+pyodbc://@{server}/{db}?driver={driver}&trusted_connection=yes&TrustServerCertificate=yes"
+
+    # 5. Check for .NET SQL Server key-value string with SQL Auth (Server=...;Database=...;User Id=...;Password=...)
+    if ("SERVER=" in clean.upper() or "DATA SOURCE=" in clean.upper()) and ("DATABASE=" in clean.upper() or "INITIAL CATALOG=" in clean.upper()):
+        host_m = re.search(r'(?:Server|Data Source|Addr|Address|Network Address)\s*=\s*([^;]+)', clean, re.IGNORECASE)
         db_m = re.search(r'(?:Database|Initial Catalog)\s*=\s*([^;]+)', clean, re.IGNORECASE)
         user_m = re.search(r'(?:User Id|UID)\s*=\s*([^;]+)', clean, re.IGNORECASE)
         pwd_m = re.search(r'(?:Password|PWD)\s*=\s*([^;]+)', clean, re.IGNORECASE)
@@ -90,6 +132,9 @@ def normalize_connection_string(conn_str: str) -> str:
             db = db_m.group(1).strip()
             user = user_m.group(1).strip()
             pwd = urllib.parse.quote_plus(pwd_m.group(1).strip())
+            if "\\" in host:
+                driver = urllib.parse.quote_plus(get_best_sqlserver_odbc_driver())
+                return f"mssql+pyodbc://{user}:{pwd}@{host}/{db}?driver={driver}&TrustServerCertificate=yes"
             return f"mssql+pymssql://{user}:{pwd}@{host}/{db}"
 
     return clean

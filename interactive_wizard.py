@@ -62,20 +62,35 @@ def run_interactive_wizard() -> Tuple[str, str, Optional[str]]:
     # ── 1. SQL SERVER ────────────────────────────────────────────────────────
     if choice in ("1", "mssql", "sql", "sqlserver"):
         print("\n--- Microsoft SQL Server Configuration ---")
-        host = ask_input("Server Name / IP Address", default="localhost")
-        port = ask_input("Port", default="1433")
+        host = ask_input("Server Name / Instance (e.g. localhost, .\\SQLEXPRESS, or 192.168.1.10)", default="localhost")
         db_name = ask_input("Database Name")
         while not db_name:
             print("  [!] Database Name cannot be empty.")
             db_name = ask_input("Database Name")
 
-        user = ask_input("User ID / Username", default="sa")
-        pwd = ask_input("Password", hide_input=True)
+        print("\nAuthentication Method:")
+        print("  [1] Windows Authentication (Trusted / Local Windows Account - No password required)")
+        print("  [2] SQL Server Authentication (Username & Password - e.g. sa)")
+        auth_choice = ask_input("Select Authentication [1/2]", default="1").strip()
 
-        encoded_pwd = urllib.parse.quote_plus(pwd)
-        encoded_user = urllib.parse.quote_plus(user)
+        from db_inspector import get_best_sqlserver_odbc_driver
 
-        conn_str = f"mssql+pymssql://{encoded_user}:{encoded_pwd}@{host}:{port}/{db_name}"
+        if auth_choice == "1":
+            driver = urllib.parse.quote_plus(get_best_sqlserver_odbc_driver())
+            conn_str = f"mssql+pyodbc://@{host}/{db_name}?driver={driver}&trusted_connection=yes&TrustServerCertificate=yes"
+        else:
+            user = ask_input("User ID / Username", default="sa")
+            pwd = ask_input("Password", hide_input=True)
+            encoded_pwd = urllib.parse.quote_plus(pwd)
+            encoded_user = urllib.parse.quote_plus(user)
+
+            if "\\" in host:
+                driver = urllib.parse.quote_plus(get_best_sqlserver_odbc_driver())
+                conn_str = f"mssql+pyodbc://{encoded_user}:{encoded_pwd}@{host}/{db_name}?driver={driver}&TrustServerCertificate=yes"
+            else:
+                port = ask_input("Port", default="1433")
+                conn_str = f"mssql+pymssql://{encoded_user}:{encoded_pwd}@{host}:{port}/{db_name}"
+
         default_out = f"{db_name}_Schema_Reference.xlsx"
         out_excel = ask_input("Output Excel file name", default=default_out)
         return conn_str, out_excel, None

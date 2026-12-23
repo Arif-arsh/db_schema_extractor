@@ -94,6 +94,11 @@ from interactive_wizard import run_interactive_wizard
 def derive_db_name(conn_str: str, default_name: str = "Database") -> str:
     """Extracts a human-readable database or service name from connection string."""
     clean = conn_str.strip()
+    # Check for Database= or Initial Catalog= in ADO.NET strings
+    m = re.search(r'(?:Database|Initial Catalog)\s*=\s*([^;]+)', clean, re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+
     # Check for service_name or sid in Oracle
     m = re.search(r'service_name=([^&;\s]+)', clean, re.IGNORECASE)
     if m:
@@ -260,9 +265,17 @@ def main():
         print("Error: No connection parameters provided.")
         sys.exit(1)
 
+    output_dir = args.output_dir
+    if output_dir:
+        if output_dir.endswith(".xlsx") or output_dir.endswith(".xls"):
+            file_base = os.path.splitext(os.path.basename(output_dir))[0]
+            if not db_label:
+                db_label = file_base.replace("_Schema_Reference", "").replace("_Schema", "")
+            output_dir = None
+
     generate_full_schema_suite(
         connection_string=conn,
-        output_dir=args.output_dir,
+        output_dir=output_dir,
         schema_name=schema_name,
         use_ai=args.ai,
         db_label=db_label
